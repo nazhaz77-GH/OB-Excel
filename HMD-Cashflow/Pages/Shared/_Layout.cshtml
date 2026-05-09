@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] — OrderBook</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="ob-body">
+
+    <!-- Sidebar -->
+    <aside class="ob-sidebar">
+        <div class="ob-sidebar-brand">
+            <img src="~/images/hmd.png" alt="HMD" class="ob-logo" />
+            <span class="ob-appname">OrderBook</span>
+        </div>
+
+        <nav class="ob-nav">
+            <a class="ob-nav-item @(ViewData["Title"]?.ToString() == "File Source"   ? "active" : "")" asp-page="/FileSource">
+                <svg class="ob-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h18M3 12h18M3 17h18"/></svg>
+                File Source
+            </a>
+            <a class="ob-nav-item @(ViewData["Title"]?.ToString() == "Field Mapping" ? "active" : "")" asp-page="/FieldMapping">
+                <svg class="ob-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+                Field Mapping
+            </a>
+            <a class="ob-nav-item @(ViewData["Title"]?.ToString() == "Run ETL"       ? "active" : "")" asp-page="/Run">
+                <svg class="ob-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                Run ETL
+            </a>
+        </nav>
+
+        <div class="ob-sidebar-footer">
+            <span class="ob-version">HMD Global &copy; @DateTime.Now.Year</span>
+        </div>
+    </aside>
+
+    <!-- Main content -->
+    <div class="ob-main">
+        <header class="ob-topbar">
+            <h1 class="ob-page-title">@ViewData["Title"]</h1>
+        </header>
+
+        <main class="ob-content">
+            @RenderBody()
+        </main>
+    </div>
+
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

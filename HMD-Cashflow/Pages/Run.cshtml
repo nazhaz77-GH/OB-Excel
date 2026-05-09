@@ -1,0 +1,243 @@
+@page
+@model RunModel
+@{
+    ViewData["Title"] = "Run ETL";
+}
+
+<h2 class="mb-4">Run ETL Pipeline</h2>
+<p class="text-muted">Reads the orderbook Excel file, applies field mappings, and bulk loads into <strong>ob.OB_Excel</strong>. The target table is truncated before each load.</p>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <div class="d-flex align-items-center gap-3 mb-3">
+            <button class="btn btn-primary btn-lg" id="runBtn" onclick="runPipeline()">
+                &#9654; Run ETL
+            </button>
+            <span id="statusBadge" class="badge bg-secondary fs-6">Idle</span>
+        </div>
+
+        <div id="logBox"
+             class="bg-dark text-light rounded p-3 font-monospace small"
+             style="min-height:200px; max-height:500px; overflow-y:auto; white-space:pre-wrap;">
+            <span class="text-muted">— waiting for run —</span>
+        </div>
+    </div>
+</div>
+
+<!-- Duplicates review panel — hidden until duplicates exist -->
+<div id="dupPanel" style="display:none">
+    <div class="card border-warning mb-4">
+        <div class="card-header bg-warning text-dark fw-semibold d-flex justify-content-between align-items-center">
+            <span>&#9888; Duplicate Seeker Rows — Review Required</span>
+            <a id="downloadDupBtn" href="/api/etlduplicates?handler=Download" class="btn btn-sm btn-outline-dark">
+                Download Excel
+            </a>
+        </div>
+        <div class="card-body">
+            <p class="text-muted small mb-3">
+                The rows below share a Seeker value that already exists. Columns highlighted in
+                <span class="badge bg-warning text-dark">amber</span> differ between the rows.
+                Select the rows you want to <strong>keep</strong> and click <strong>Confirm</strong>.
+                Unselected rows will be discarded.
+            </p>
+            <div id="dupGroups"></div>
+            <div class="mt-3 d-flex gap-2">
+                <button class="btn btn-success" onclick="confirmResolution()">
+                    &#10003; Confirm &amp; Load Selected
+                </button>
+                <button class="btn btn-outline-danger" onclick="discardAll()">
+                    Discard All Duplicates
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script src="~/lib/microsoft/signalr/dist/browser/signalr.min.js"></script>
+<script>
+    const connection = new signalR.HubConnectionBuilder()
+        .withUrl("/loghub")
+        .withAutomaticReconnect()
+        .build();
+
+    connection.on("ReceiveLog", msg => appendLog(msg));
+    connection.onclose(() => setStatus("secondary", "Idle"));
+
+    let connectionReady = connection.start()
+        .then(() => console.log("SignalR connected, id:", connection.connectionId))
+        .catch(e => console.error("SignalR error:", e));
+
+    function appendLog(msg) {
+        const box = document.getElementById("logBox");
+        if (box.querySelector(".text-muted")) box.innerHTML = "";
+        box.textContent += msg + "\n";
+        box.scrollTop = box.scrollHeight;
+
+        if (msg.includes("completed successfully")) {
+            setStatus("success", "Done");
+            enableRunBtn();
+            loadDuplicates();
+        }
+        if (msg.includes("ERROR:")) {
+            setStatus("danger", "Error");
+            enableRunBtn();
+        }
+    }
+
+    async function runPipeline() {
+        document.getElementById("logBox").innerHTML = "";
+        document.getElementById("dupPanel").style.display = "none";
+        setStatus("warning", "Running…");
+        document.getElementById("runBtn").disabled = true;
+        document.getElementById("runBtn").textContent = "⏳ Running…";
+
+        await connectionReady;
+        if (connection.state !== signalR.HubConnectionState.Connected) {
+            connectionReady = connection.start();
+            await connectionReady;
+        }
+
+        const cid = connection.connectionId;
+        if (!cid) {
+            appendLog("[error] SignalR connection not ready. Please refresh and try again.");
+            setStatus("danger", "Error");
+            enableRunBtn();
+            return;
+        }
+
+        const resp = await fetch("/api/etl/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ connectionId: cid })
+        });
+
+        if (!resp.ok) {
+            const text = await resp.text();
+            appendLog("[error] Failed to start pipeline: " + text);
+            setStatus("danger", "Error");
+            enableRunBtn();
+        }
+    }
+
+    // ── Duplicates ─────────────────────────────────────────────────────────
+
+    async function loadDuplicates() {
+        const resp = await fetch("/api/etlduplicates?handler=Data");
+        const data = await resp.json();
+        if (!data.groups || data.groups.length === 0) return;
+
+        document.getElementById("dupPanel").style.display = "";
+        renderDuplicates(data.groups);
+    }
+
+    function renderDuplicates(groups) {
+        const container = document.getElementById("dupGroups");
+        container.innerHTML = "";
+
+        groups.forEach(group => {
+            const diffSet = new Set(group.diffCols);
+            const allCols = group.rows.length > 0 ? Object.keys(group.rows[0].values) : [];
+
+            const section = document.createElement("div");
+            section.className = "mb-4";
+            section.innerHTML = `<h6 class="fw-semibold mb-2">Seeker: <span class="text-warning">${escHtml(group.seeker)}</span> — ${group.rows.length} rows</h6>`;
+
+            const wrapper = document.createElement("div");
+            wrapper.style.overflowX = "auto";
+
+            const table = document.createElement("table");
+            table.className = "table table-sm table-bordered align-middle";
+            table.style.fontSize = "0.78rem";
+            table.style.minWidth = "900px";
+
+            // Header
+            const thead = document.createElement("thead");
+            thead.innerHTML = `<tr class="table-dark">
+                <th style="width:40px">Keep</th>
+                <th style="width:60px">Row</th>
+                ${allCols.map(col => `<th class="${diffSet.has(col) ? 'bg-warning text-dark' : ''}">${escHtml(col)}</th>`).join("")}
+            </tr>`;
+            table.appendChild(thead);
+
+            // Rows
+            const tbody = document.createElement("tbody");
+            group.rows.forEach(row => {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td class="text-center">
+                        <input type="checkbox" class="dup-keep form-check-input"
+                               data-dupid="${row.dupId}" checked>
+                    </td>
+                    <td class="text-muted">${row.rowNum}</td>
+                    ${allCols.map(col => {
+                        const isDiff = diffSet.has(col);
+                        const val = row.values[col] ?? "";
+                        return `<td class="${isDiff ? 'bg-warning bg-opacity-25 fw-semibold' : ''}">${escHtml(val)}</td>`;
+                    }).join("")}`;
+                tbody.appendChild(tr);
+            });
+            table.appendChild(tbody);
+            wrapper.appendChild(table);
+            section.appendChild(wrapper);
+            container.appendChild(section);
+        });
+    }
+
+    async function confirmResolution() {
+        const keep   = [...document.querySelectorAll(".dup-keep:checked")].map(cb => parseInt(cb.dataset.dupid));
+        const remove = [...document.querySelectorAll(".dup-keep:not(:checked)")].map(cb => parseInt(cb.dataset.dupid));
+
+        const resp = await fetch("/api/etlduplicates?handler=Resolve", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ keep, remove })
+        });
+
+        if (resp.ok) {
+            appendLog(`[info] Duplicate resolution applied: ${keep.length} row(s) loaded, ${remove.length} row(s) discarded.`);
+            document.getElementById("dupPanel").style.display = "none";
+        } else {
+            appendLog("[error] Failed to apply duplicate resolution.");
+        }
+    }
+
+    async function discardAll() {
+        const all = [...document.querySelectorAll(".dup-keep")].map(cb => parseInt(cb.dataset.dupid));
+        const resp = await fetch("/api/etlduplicates?handler=Resolve", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ keep: [], remove: all })
+        });
+        if (resp.ok) {
+            appendLog(`[info] All ${all.length} duplicate row(s) discarded.`);
+            document.getElementById("dupPanel").style.display = "none";
+        }
+    }
+
+    // ── Utilities ───────────────────────────────────────────────────────────
+
+    function setStatus(colour, label) {
+        const badge = document.getElementById("statusBadge");
+        badge.className = `badge bg-${colour} fs-6`;
+        badge.textContent = label;
+    }
+
+    function enableRunBtn() {
+        const btn = document.getElementById("runBtn");
+        btn.disabled = false;
+        btn.textContent = "▶ Run ETL";
+    }
+
+    function escHtml(str) {
+        return String(str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    // Load any pending duplicates from a previous run on page load
+    window.addEventListener("load", loadDuplicates);
+</script>
+}

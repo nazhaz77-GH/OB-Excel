@@ -1,0 +1,194 @@
+@page
+@model FieldMappingModel
+@using HMD_Cashflow.Pages
+@{
+    ViewData["Title"] = "Field Mapping";
+    var exactCount   = Model.ValidationResults.Count(r => r.Status == MatchStatus.Exact);
+    var slightCount  = Model.ValidationResults.Count(r => r.Status == MatchStatus.Slight);
+    var missingCount = Model.ValidationResults.Count(r => r.Status == MatchStatus.Missing);
+    var seekerBlocked = Model.ValidationResults.Any(r => r.SqlColumnName == "Seeker" && r.Status == MatchStatus.Missing);
+}
+
+<h2 class="mb-4">Field Mapping</h2>
+<p class="text-muted">Map the 114 fixed SQL column names to their corresponding Excel header names. Save your mapping, then use Validate to check against an Excel file.</p>
+
+@if (TempData["Message"] != null)
+{
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        @TempData["Message"]
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+}
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        @TempData["Error"]
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+}
+@if (seekerBlocked)
+{
+    <div class="alert alert-danger" role="alert">
+        <strong>Load blocked:</strong> The required column <strong>Seeker</strong> could not be matched in the Excel file.
+        Correct the mapping below and save before running the ETL.
+    </div>
+}
+
+<!-- Validate -->
+<div class="card mb-4">
+    <div class="card-header fw-semibold">Validate Against Current File</div>
+    <div class="card-body">
+        @if (!string.IsNullOrWhiteSpace(Model.CurrentFilePath))
+        {
+            <p class="text-muted small mb-3">
+                Validating against: <strong>@System.IO.Path.GetFileName(Model.CurrentFilePath)</strong>
+            </p>
+        }
+        else
+        {
+            <p class="text-warning small mb-3">No file uploaded yet. Go to <a href="/FileSource">File Source</a> and upload a file first.</p>
+        }
+        <form method="post" asp-page-handler="Validate">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-secondary"
+                    @(string.IsNullOrWhiteSpace(Model.CurrentFilePath) ? "disabled" : "")>
+                Validate
+            </button>
+        </form>
+    </div>
+</div>
+
+<!-- Summary badges -->
+@if (Model.ValidationResults.Count > 0)
+{
+    <div class="mb-3">
+        <span class="badge bg-success me-1">@exactCount OK</span>
+        @if (slightCount  > 0) { <span class="badge bg-warning text-dark me-1">@slightCount Slight mismatch(es)</span> }
+        @if (missingCount > 0) { <span class="badge bg-danger me-1">@missingCount Missing</span> }
+    </div>
+}
+
+<!-- Mapping table -->
+<form method="post" asp-page-handler="Save" id="mappingForm">
+    @Html.AntiForgeryToken()
+
+    <div class="d-flex justify-content-end mb-3">
+        <button type="submit" class="btn btn-primary">Save Mappings</button>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-sm table-bordered align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th style="width:40px">#</th>
+                    <th>SQL Column (fixed)</th>
+                    <th>Excel Column (editable)</th>
+                    <th style="width:80px">Required</th>
+                    @if (Model.ValidationResults.Count > 0) { <th>Validation</th> }
+                </tr>
+            </thead>
+            <tbody>
+                @for (int i = 0; i < Model.Mappings.Count; i++)
+                {
+                    var m  = Model.Mappings[i];
+                    var vr = Model.ValidationResults.FirstOrDefault(r => r.SqlColumnName == m.SqlColumnName);
+
+                    string rowClass = vr == null ? "" : vr.Status switch
+                    {
+                        MatchStatus.Exact   => "table-success",
+                        MatchStatus.Slight  => "table-warning",
+                        MatchStatus.Missing => "table-danger",
+                        _                   => ""
+                    };
+
+                    <tr class="@rowClass">
+                        <td class="text-muted small">@(i + 1)</td>
+                        <td>
+                            <input type="hidden" name="Mappings[@i].Id"              value="@m.Id">
+                            <input type="hidden" name="Mappings[@i].SqlColumnName"   value="@m.SqlColumnName">
+                            <input type="hidden" name="Mappings[@i].OccurrenceIndex" value="@m.OccurrenceIndex">
+                            <input type="hidden" name="Mappings[@i].IsRequired"      value="@m.IsRequired">
+                            <span class="fw-semibold">@m.SqlColumnName</span>
+                            @if (m.OccurrenceIndex == 2)
+                            {
+                                <span class="badge bg-info text-dark ms-1 small">2nd occurrence</span>
+                            }
+                        </td>
+                        <td>
+                            <input type="text" class="form-control form-control-sm"
+                                   name="Mappings[@i].ExcelColumnName"
+                                   value="@m.ExcelColumnName"
+                                   id="excel_@m.Id">
+                        </td>
+                        <td class="text-center">
+                            @if (m.IsRequired)
+                            {
+                                <span class="badge bg-danger">Yes</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted small">No</span>
+                            }
+                        </td>
+                        @if (Model.ValidationResults.Count > 0)
+                        {
+                            <td class="small">
+                                @if (vr != null)
+                                {
+                                    @if (vr.Status == MatchStatus.Exact)
+                                    {
+                                        <span class="text-success">✓ OK</span>
+                                    }
+                                    else if (vr.Status == MatchStatus.Slight)
+                                    {
+                                        <span class="text-warning fw-semibold">@vr.Message</span>
+                                        <button type="button" class="btn btn-sm btn-warning ms-2"
+                                                onclick="acceptMapping(@m.Id, '@vr.ActualExcelHeader', 'excel_@m.Id')">
+                                            Accept
+                                        </button>
+                                    }
+                                    else if (vr.Status == MatchStatus.Missing && !m.IsRequired)
+                                    {
+                                        <span class="text-danger">@vr.Message</span>
+                                        <button type="button" class="btn btn-sm btn-outline-danger ms-2"
+                                                onclick="acceptMapping(@m.Id, '', 'excel_@m.Id')">
+                                            Accept (load NULL)
+                                        </button>
+                                    }
+                                    else if (vr.Status == MatchStatus.Missing && m.IsRequired)
+                                    {
+                                        <span class="text-danger fw-bold">@vr.Message</span>
+                                    }
+                                }
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</form>
+
+@section Scripts {
+<script>
+async function acceptMapping(id, acceptedName, inputId) {
+    const resp = await fetch('?handler=Accept', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+        },
+        body: JSON.stringify({ id, acceptedExcelName: acceptedName })
+    });
+
+    if (resp.ok) {
+        const input = document.getElementById(inputId);
+        if (input) input.value = acceptedName;
+        // Reload to reflect updated validation state
+        location.reload();
+    } else {
+        alert('Failed to save acceptance. Please try again.');
+    }
+}
+</script>
+}
