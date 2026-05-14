@@ -7,24 +7,41 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HMD_Cashflow.Pages;
 
-public class FieldMappingModel(AppDbContext db, ExcelService excelService, ConfigService configSvc) : PageModel
+public class FieldMappingModel(
+    AppDbContext db,
+    ExcelService excelService,
+    ConfigService configSvc,
+    GraphApiService graphSvc) : PageModel
 {
     [BindProperty]
     public List<FieldMapping> Mappings { get; set; } = [];
 
     public List<ValidationResult> ValidationResults { get; set; } = [];
-    public string? CurrentFilePath { get; set; }
+
+    // Used by the UI to decide whether to enable Validate and what label to show
+    public string? CurrentFileSource { get; set; }   // "Local" or "SharePoint"
+    public string? CurrentFileLabel  { get; set; }   // file name to display
+    public bool    CanValidate       { get; set; }   // true when a usable file is configured
 
     public async Task OnGetAsync()
     {
         Mappings = await db.FieldMappings.OrderBy(m => m.Id).ToListAsync();
-        var cfg = await configSvc.GetAsync();
-        CurrentFilePath = cfg.FileSource == "Local" ? cfg.LocalFilePath : null;
+        await PopulateFileContextAsync();
     }
 
     public async Task<IActionResult> OnPostSaveAsync()
     {
-        db.FieldMappings.UpdateRange(Mappings);
+        // Only the ExcelColumnName is editable from the UI.
+        // IsRequired, SqlColumnName, OccurrenceIndex are system-controlled — never overwritten from form posts.
+        var existing = await db.FieldMappings.ToListAsync();
+        var byId     = existing.ToDictionary(m => m.Id);
+
+        foreach (var posted in Mappings)
+        {
+            if (byId.TryGetValue(posted.Id, out var row))
+                row.ExcelColumnName = posted.ExcelColumnName ?? "";
+        }
+
         await db.SaveChangesAsync();
         TempData["Message"] = "Field mappings saved.";
         return RedirectToPage();
@@ -34,19 +51,69 @@ public class FieldMappingModel(AppDbContext db, ExcelService excelService, Confi
     {
         Mappings = await db.FieldMappings.OrderBy(m => m.Id).ToListAsync();
         var cfg = await configSvc.GetAsync();
-        CurrentFilePath = cfg.FileSource == "Local" ? cfg.LocalFilePath : null;
+        await PopulateFileContextAsync();
 
-        if (string.IsNullOrWhiteSpace(CurrentFilePath) || !System.IO.File.Exists(CurrentFilePath))
+        Stream? excelStream = null;
+        try
         {
-            TempData["Error"] = "No local file is configured. Upload a file on the File Source page first.";
-            return Page();
+            if (cfg.FileSource == "SharePoint")
+            {
+                if (string.IsNullOrWhiteSpace(cfg.SharePointSiteUrl) ||
+                    string.IsNullOrWhiteSpace(cfg.SharePointFilePath))
+                {
+                    TempData["Error"] = "SharePoint settings are incomplete. Please complete the file source configuration.";
+                    return Page();
+                }
+
+                excelStream = await graphSvc.DownloadFileAsync(
+                    cfg.SharePointSiteUrl!, cfg.SharePointFilePath!);
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(cfg.LocalFilePath) || !System.IO.File.Exists(cfg.LocalFilePath))
+                {
+                    TempData["Error"] = "No local file is configured. Upload a file on the File Source page first.";
+                    return Page();
+                }
+
+                excelStream = new FileStream(cfg.LocalFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
+
+            var excelHeaders   = await excelService.GetColumnNamesAsync(excelStream);
+            ValidationResults  = excelService.ValidateMappings(Mappings, excelHeaders);
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = $"Validation failed: {ex.Message}";
+        }
+        finally
+        {
+            if (excelStream != null) await excelStream.DisposeAsync();
         }
 
-        await using var fs = new FileStream(CurrentFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var excelHeaders = await excelService.GetColumnNamesAsync(fs);
-
-        ValidationResults = excelService.ValidateMappings(Mappings, excelHeaders);
         return Page();
+    }
+
+    private async Task PopulateFileContextAsync()
+    {
+        var cfg = await configSvc.GetAsync();
+        CurrentFileSource = cfg.FileSource;
+
+        if (cfg.FileSource == "SharePoint")
+        {
+            var hasConfig = !string.IsNullOrWhiteSpace(cfg.SharePointSiteUrl)
+                         && !string.IsNullOrWhiteSpace(cfg.SharePointFilePath);
+            CanValidate      = hasConfig;
+            CurrentFileLabel = hasConfig
+                ? System.IO.Path.GetFileName(cfg.SharePointFilePath!.TrimEnd('/'))
+                : null;
+        }
+        else
+        {
+            var hasFile = !string.IsNullOrWhiteSpace(cfg.LocalFilePath) && System.IO.File.Exists(cfg.LocalFilePath);
+            CanValidate      = hasFile;
+            CurrentFileLabel = hasFile ? System.IO.Path.GetFileName(cfg.LocalFilePath!) : null;
+        }
     }
 
     public async Task<IActionResult> OnPostAcceptAsync(int id, string acceptedExcelName)

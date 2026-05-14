@@ -23,7 +23,14 @@ public class SqlBulkCopyService(IConfiguration config)
 
         var runId = DateTime.UtcNow;
 
-        // Split into clean rows (unique Seeker) and duplicate rows
+        // PK columns must not be null — replace DBNull with empty string before split
+        foreach (DataRow row in dt.Rows)
+        {
+            if (row["Ext. Delivery ID"]  == DBNull.Value) row["Ext. Delivery ID"]  = "";
+            if (row["Outbound Delivery"] == DBNull.Value) row["Outbound Delivery"] = "";
+        }
+
+        // Split into clean rows (unique composite key) and duplicate rows
         var (cleanDt, dupDt) = SplitDuplicates(dt, runId);
 
         progress?.Report($"Connecting to SQL Server…");
@@ -94,7 +101,7 @@ public class SqlBulkCopyService(IConfiguration config)
         await using var conn = new SqlConnection(_connectionString);
         await conn.OpenAsync();
         await using var cmd = new SqlCommand(
-            $"SELECT * FROM {Sanitise(DupTable)} ORDER BY [Seeker], [RowNum]", conn);
+            $"SELECT * FROM {Sanitise(DupTable)} ORDER BY [Seeker], [Material Code], [Ext. Delivery ID], [Outbound Delivery], [RowNum]", conn);
         var dt = new DataTable();
         await using var reader = await cmd.ExecuteReaderAsync();
         dt.Load(reader);
@@ -105,17 +112,17 @@ public class SqlBulkCopyService(IConfiguration config)
 
     private static (DataTable clean, DataTable dup) SplitDuplicates(DataTable source, DateTime runId)
     {
-        // Find all Seeker values that appear more than once
-        var seekerCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        // Find all (Seeker, Material Code) combinations that appear more than once
+        var keyCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (DataRow row in source.Rows)
         {
-            var seeker = row["Seeker"]?.ToString() ?? "";
-            seekerCounts.TryGetValue(seeker, out int c);
-            seekerCounts[seeker] = c + 1;
+            var key = CompositeKey(row);
+            keyCounts.TryGetValue(key, out int c);
+            keyCounts[key] = c + 1;
         }
 
-        var dupSeekers = new HashSet<string>(
-            seekerCounts.Where(kv => kv.Value > 1).Select(kv => kv.Key),
+        var dupKeys = new HashSet<string>(
+            keyCounts.Where(kv => kv.Value > 1).Select(kv => kv.Key),
             StringComparer.OrdinalIgnoreCase);
 
         // Build clean table (same schema as source)
@@ -130,12 +137,12 @@ public class SqlBulkCopyService(IConfiguration config)
 
         foreach (DataRow row in source.Rows)
         {
-            var seeker = row["Seeker"]?.ToString() ?? "";
-            if (dupSeekers.Contains(seeker))
+            var key = CompositeKey(row);
+            if (dupKeys.Contains(key))
             {
-                rowNums.TryGetValue(seeker, out int rn);
+                rowNums.TryGetValue(key, out int rn);
                 rn++;
-                rowNums[seeker] = rn;
+                rowNums[key] = rn;
 
                 var dupRow = dup.NewRow();
                 foreach (DataColumn col in source.Columns)
@@ -151,6 +158,15 @@ public class SqlBulkCopyService(IConfiguration config)
         }
 
         return (clean, dup);
+    }
+
+    private static string CompositeKey(DataRow row)
+    {
+        var seeker   = row["Seeker"]?.ToString()           ?? "";
+        var material = row["Material Code"]?.ToString()    ?? "";
+        var extDel   = row["Ext. Delivery ID"]?.ToString() ?? "";
+        var outDel   = row["Outbound Delivery"]?.ToString() ?? "";
+        return $"{seeker}||{material}||{extDel}||{outDel}";
     }
 
     private static async Task BulkCopy(SqlConnection conn, DataTable dt, string targetTable)

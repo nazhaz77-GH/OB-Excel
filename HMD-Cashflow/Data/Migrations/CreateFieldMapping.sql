@@ -37,7 +37,7 @@ BEGIN
     ('Country Code of Ship-to',                 'Country Code of Ship-to',                 1, 0),
     ('Country of Ship-to',                      'Country of Ship-to',                      1, 0),
     -- Material
-    ('Material Code',                           'Material Code',                           1, 0),
+    ('Material Code',                           'Material Code',                           1, 1),
     ('Material Description',                    'Material Description',                    1, 0),
     ('PH',                                      'PH',                                      1, 0),
     -- Quantities
@@ -62,8 +62,8 @@ BEGIN
     ('Cancellation Status (Header)',            'Cancellation Status (Header)',            1, 0),
     ('Rejection Reason',                        'Rejection Reason',                        1, 0),
     -- Delivery / Invoice
-    ('Ext. Delivery ID',                        'Ext. Delivery ID',                        1, 0),
-    ('Outbound Delivery',                       'Outbound Delivery',                       1, 0),
+    ('Ext. Delivery ID',                        'Ext. Delivery ID',                        1, 1),
+    ('Outbound Delivery',                       'Outbound Delivery',                       1, 1),
     ('Shipment Date',                           'Shipment Date',                           1, 0),
     ('Invoice',                                 'Invoice',                                 1, 0),
     ('Inv created on date',                     'Inv created on date',                     1, 0),

@@ -14,8 +14,10 @@ public class EtlRunModel(EtlPipelineService etl) : PageModel
         if (string.IsNullOrWhiteSpace(request.ConnectionId))
             return BadRequest("connectionId is required.");
 
-        // Fire and forget — progress streamed via SignalR
-        _ = Task.Run(() => etl.RunAsync(request.ConnectionId));
+        var triggeredBy = User.Identity?.Name;
+
+        // Fire and forget — progress streamed via SignalR (broadcast to all clients)
+        _ = Task.Run(() => etl.RunAsync(request.ConnectionId, "Manual", triggeredBy));
 
         return new OkResult();
     }

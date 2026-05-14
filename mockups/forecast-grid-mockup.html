@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Collection Forecast — Mockup</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" />
+<style>
+  :root {
+    --hmd-dark:      #1a1a1a;
+    --hmd-sidebar:   #0e0e0e;
+    --hmd-border:    #e5e7eb;
+    --hmd-muted:     #6b7280;
+
+    --row-adjusted-bg:   #eff6ff;
+    --row-adjusted-bord: #93c5fd;
+    --row-mismatch-bg:   #fefce8;
+    --row-mismatch-bord: #fde047;
+    --row-unclass-bg:    #fef2f2;
+    --row-unclass-bord:  #fecaca;
+    --row-cn-bg:         #fdf2f8;
+    --row-backlog-bg:    #fff7ed;
+
+    --chip-bg:           #f3f4f6;
+  }
+
+  body { background: #f7f8fa; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+
+  /* Sidebar mimic of existing OrderBook app */
+  .ob-sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 220px;
+    background: var(--hmd-sidebar); color: #fff; padding: 1.25rem 0;
+  }
+  .ob-brand {
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 1.25rem 1.25rem; border-bottom: 1px solid #222;
+  }
+  .ob-logo {
+    width: 28px; height: 28px; border-radius: 6px; background: #fff; color: #000;
+    font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 0.7rem;
+  }
+  .ob-appname { font-weight: 600; }
+  .ob-nav { margin-top: 1rem; display: flex; flex-direction: column; }
+  .ob-nav-item {
+    color: #cbd5e1; text-decoration: none; padding: 0.6rem 1.25rem;
+    display: flex; align-items: center; gap: 10px; font-size: 0.9rem;
+  }
+  .ob-nav-item:hover { background: #1a1a1a; color: #fff; }
+  .ob-nav-item.active { background: #2a2a2a; color: #fff; border-left: 3px solid #ef4444; padding-left: calc(1.25rem - 3px); }
+
+  /* Main content area */
+  .ob-main { margin-left: 220px; padding: 1.5rem 2rem; }
+  .ob-topbar {
+    display: flex; justify-content: space-between; align-items: flex-end;
+    margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--hmd-border);
+  }
+  .ob-page-title { font-size: 1.4rem; font-weight: 600; margin: 0; }
+  .ob-page-subtitle { color: var(--hmd-muted); font-size: 0.85rem; margin-top: 0.2rem; }
+
+  /* KPI cards */
+  .kpi-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1rem; margin-bottom: 1.25rem; }
+  .kpi-card { background: #fff; border: 1px solid var(--hmd-border); border-radius: 6px; padding: 0.9rem 1rem; }
+  .kpi-label { font-size: 0.72rem; color: var(--hmd-muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 500; }
+  .kpi-value { font-size: 1.4rem; font-weight: 600; margin-top: 0.2rem; }
+  .kpi-sub { font-size: 0.75rem; color: var(--hmd-muted); }
+
+  /* Filter chips */
+  .filter-bar { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+  .filter-chip {
+    background: var(--chip-bg); color: #374151; border: 1px solid transparent;
+    padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.8rem; cursor: pointer; user-select: none;
+  }
+  .filter-chip:hover { background: #e5e7eb; }
+  .filter-chip.active { background: #111827; color: #fff; }
+  .filter-chip .badge { background: #fff; color: #111; margin-left: 6px; padding: 2px 6px; border-radius: 999px; font-size: 0.7rem; }
+  .filter-chip.active .badge { background: rgba(255,255,255,0.2); color: #fff; }
+
+  /* Grid */
+  .grid-card { background: #fff; border: 1px solid var(--hmd-border); border-radius: 6px; overflow: hidden; }
+  table.grid { width: 100%; font-size: 0.82rem; margin: 0; border-collapse: collapse; }
+  table.grid thead th {
+    background: #f9fafb; color: #374151; font-weight: 600; font-size: 0.72rem; text-transform: uppercase;
+    letter-spacing: 0.03em; padding: 0.6rem 0.5rem; border-bottom: 1px solid var(--hmd-border); text-align: left; white-space: nowrap;
+  }
+  table.grid tbody td { padding: 0.55rem 0.5rem; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+  table.grid tbody tr:hover { background: #fafbfc; }
+  table.grid tbody tr.row-adjusted   { background: var(--row-adjusted-bg); }
+  table.grid tbody tr.row-mismatch   { background: var(--row-mismatch-bg); }
+  table.grid tbody tr.row-unclass    { background: var(--row-unclass-bg); }
+  table.grid tbody tr.row-creditnote { background: var(--row-cn-bg); }
+  table.grid tbody tr.row-backlog    { background: var(--row-backlog-bg); }
+
+  .expander { cursor: pointer; color: #6b7280; width: 22px; text-align: center; user-select: none; }
+  .expander.open { color: #111; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .date { font-variant-numeric: tabular-nums; }
+  .strike-thru { color: var(--hmd-muted); text-decoration: line-through; font-size: 0.75rem; }
+
+  .badge-stage { font-size: 0.7rem; padding: 2px 8px; border-radius: 4px; font-weight: 500; }
+  .badge-Terms        { background: #dbeafe; color: #1e40af; }
+  .badge-ADV          { background: #d1fae5; color: #065f46; }
+  .badge-LC           { background: #ede9fe; color: #5b21b6; }
+  .badge-Unclassified { background: #fee2e2; color: #991b1b; }
+  .badge-CreditNote   { background: #fce7f3; color: #9d174d; }
+  .badge-Backlog      { background: #ffedd5; color: #9a3412; }
+
+  .flag {
+    font-size: 0.7rem; padding: 1px 6px; border-radius: 3px; margin-left: 6px;
+    background: #fef3c7; color: #92400e; font-weight: 500;
+  }
+  .flag.danger { background: #fee2e2; color: #991b1b; }
+
+  .reason-cell { color: var(--hmd-muted); font-size: 0.75rem; font-family: ui-monospace, SFMono-Regular, monospace; }
+
+  /* Drawer */
+  .drawer-row td { padding: 0 !important; background: #f9fafb; border-bottom: 1px solid var(--hmd-border); }
+  .drawer { padding: 1rem 1.25rem 1.25rem 2.5rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  .drawer-section h6 { font-size: 0.75rem; text-transform: uppercase; color: var(--hmd-muted); letter-spacing: 0.04em; margin-bottom: 0.6rem; font-weight: 600; }
+  .drawer-table { width: 100%; font-size: 0.82rem; border-collapse: collapse; }
+  .drawer-table td { padding: 3px 0; border: none; }
+  .drawer-table td.k { color: var(--hmd-muted); width: 200px; }
+  .drawer-table td.v { color: #111827; font-weight: 500; }
+  .calc-line { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #d1d5db; }
+  .check { color: #16a34a; font-weight: 700; }
+  .warn  { color: #d97706; font-weight: 700; }
+  .err   { color: #dc2626; font-weight: 700; }
+
+  .action-icon {
+    background: none; border: none; color: var(--hmd-muted); font-size: 0.95rem;
+    padding: 2px 6px; cursor: pointer; border-radius: 3px;
+  }
+  .action-icon:hover { background: #eef2ff; color: #4338ca; }
+
+  /* Submit bar */
+  .submit-bar {
+    background: #fff; border: 1px solid var(--hmd-border); border-radius: 6px;
+    padding: 0.9rem 1rem; margin-top: 1rem; display: flex; justify-content: space-between; align-items: center;
+  }
+</style>
+</head>
+<body>
+
+<!-- Sidebar (visual match to existing app) -->
+<aside class="ob-sidebar">
+  <div class="ob-brand">
+    <div class="ob-logo">HMD</div>
+    <div class="ob-appname">OrderBook</div>
+  </div>
+  <nav class="ob-nav">
+    <a class="ob-nav-item">File Source</a>
+    <a class="ob-nav-item">Field Mapping</a>
+    <a class="ob-nav-item">FX Rates</a>
+    <a class="ob-nav-item">Run ETL</a>
+    <a class="ob-nav-item active">Collection Forecast</a>
+    <a class="ob-nav-item">Versions</a>
+    <a class="ob-nav-item">Accuracy</a>
+  </nav>
+</aside>
+
+<main class="ob-main">
+
+  <!-- Top bar -->
+  <div class="ob-topbar">
+    <div>
+      <h1 class="ob-page-title">Collection Forecast — W19-2026 (Draft)</h1>
+      <div class="ob-page-subtitle">Snapshot taken Fri 2026-05-08 08:00 · Horizon 2026-05-11 → 2026-08-09 · 13 weeks</div>
+    </div>
+    <div class="d-flex gap-2 align-items-center">
+      <span class="badge bg-warning text-dark">Open · awaiting submit</span>
+      <button class="btn btn-sm btn-outline-secondary">⟲ Refresh from OB</button>
+      <button class="btn btn-sm btn-outline-secondary">⬇ Export CSV</button>
+    </div>
+  </div>
+
+  <!-- KPIs -->
+  <div class="kpi-row">
+    <div class="kpi-card">
+      <div class="kpi-label">Total Forecast (USD)</div>
+      <div class="kpi-value">$14.82M</div>
+      <div class="kpi-sub">incl. backlog · net of credit notes</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Lines</div>
+      <div class="kpi-value">487</div>
+      <div class="kpi-sub">432 OB · 28 backlog · 27 credit notes</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Adjusted</div>
+      <div class="kpi-value">23</div>
+      <div class="kpi-sub">4.7% of OB lines</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Needs Review</div>
+      <div class="kpi-value" style="color:#dc2626">14</div>
+      <div class="kpi-sub">unclassified / inactive customer / mismatch</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">vs Last Week</div>
+      <div class="kpi-value">+$0.41M</div>
+      <div class="kpi-sub">vs W18-2026 forecast</div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="filter-bar">
+    <span class="filter-chip active">All <span class="badge">487</span></span>
+    <span class="filter-chip">OB lines <span class="badge">432</span></span>
+    <span class="filter-chip">Backlog <span class="badge">28</span></span>
+    <span class="filter-chip">Credit Notes <span class="badge">27</span></span>
+    <span class="filter-chip">Adjusted <span class="badge">23</span></span>
+    <span class="filter-chip" style="background:#fee2e2;color:#991b1b;">Needs Review <span class="badge">14</span></span>
+    <span class="ms-auto"></span>
+    <input type="text" class="form-control form-control-sm" placeholder="Search customer or SO…" style="width:240px" />
+    <select class="form-select form-select-sm" style="width:140px">
+      <option>All weeks</option>
+      <option>W19 (this week)</option>
+      <option>W20</option>
+      <option>W21</option>
+    </select>
+  </div>
+
+  <!-- Grid -->
+  <div class="grid-card">
+    <div style="overflow-x:auto">
+    <table class="grid">
+      <thead>
+        <tr>
+          <th style="width:30px"></th>
+          <th>Customer</th>
+          <th>SO / Item</th>
+          <th class="date">PGI Date</th>
+          <th>Category</th>
+          <th>Term</th>
+          <th>Reason</th>
+          <th class="date">Est. Date</th>
+          <th class="date">Adj. Date</th>
+          <th class="num">Est. USD</th>
+          <th class="num">Adj. USD</th>
+          <th style="width:60px"></th>
+        </tr>
+      </thead>
+      <tbody>
+
+        <!-- Row 1: Clean Terms -->
+        <tr>
+          <td class="expander" onclick="toggleDrawer(this)">▸</td>
+          <td>Jarir Marketing Company<br><span class="reason-cell">1002457 · AMEA</span></td>
+          <td>4500123456 / 10</td>
+          <td class="date">2026-05-20</td>
+          <td><span class="badge-stage badge-Terms">Terms</span></td>
+          <td>45 d <span class="reason-cell">(CustMaster)</span></td>
+          <td class="reason-cell">PGI + 0 + 45 (CustMaster)</td>
+          <td class="date">2026-07-04</td>
+          <td class="date">2026-07-04</td>
+          <td class="num">$48,825</td>
+          <td class="num">$48,825</td>
+          <td><button class="action-icon" title="Adjust">✎</button></td>
+        </tr>
+
+        <!-- Row 2: ADV clean -->
+        <tr>
+          <td class="expander" onclick="toggleDrawer(this)">▸</td>
+          <td>TCCM s.r.o.<br><span class="reason-cell">1002303 · Europe BU</span></td>
+          <td>4500123501 / 20</td>
+          <td class="date">2026-05-22</td>
+          <td><span class="badge-stage badge-ADV">ADV</span></td>
+          <td>−7 d <span class="reason-cell">(AdvanceConst)</span></td>
+          <td class="reason-cell">PGI − 7 (AdvanceConst)</td>
+          <td class="date">2026-05-15</td>
+          <td class="date">2026-05-15</td>
+          <td class="num">$41,040</td>
+          <td class="num">$41,040</td>
+          <td><button class="action-icon" title="Adjust">✎</button></td>
+        </tr>
+
+        <!-- Row 3: Terms — analyst adjusted -->
+        <tr class="row-adjusted">
+          <td class="expander" onclick="toggleDrawer(this)">▸</td>
+          <td>Telefonica UK Limited<br><span class="reason-cell">1002434 · Europe BU</span></td>
+          <td>4500123612 / 30</td>
+          <td class="date">2026-05-18</td>
+          <td><span class="badge-stage badge-Terms">Terms</span></td>
+          <td>90 d <span class="reason-cell">(CustMaster)</span></td>
+          <td class="reason-cell">PGI + 0 + 90 (CustMaster)</td>
+          <td class="date strike-thru">2026-08-16</td>
+          <td class="date"><strong>2026-08-30</strong> <span class="flag">adjusted</span></td>
+          <td class="num strike-thru">$81,740</td>
+          <td class="num"><strong>$81,740</strong></td>
+          <td><button class="action-icon" title="Edit adjustment">✎</button></td>
+        </tr>
+
+        <!-- Row 4: EXPANDED DRAWER -->
+        <tr class="drawer-row">
+          <td colspan="12">
+            <div class="drawer">
+
+              <div class="drawer-section">
+                <h6>How this date was calculated</h6>
+                <table class="drawer-table">
+                  <tr><td class="k">PGI Date</td>           <td class="v">2026-05-18</td></tr>
+                  <tr><td class="k">OB Payment Category</td><td class="v">Terms <span class="check">✓ matches SapCustomer</span></td></tr>
+                  <tr><td class="k">Term Days</td>          <td class="v">90 <span class="reason-cell">← SapCustomer.P_Term_Num</span></td></tr>
+                  <tr><td class="k">Billing Lag</td>        <td class="v">0 <span class="reason-cell">← ForecastConfig.BillingLagDays</span></td></tr>
+                  <tr class="calc-line"><td class="k">Estimated Date</td><td class="v">2026-08-16 = PGI + 0 + 90</td></tr>
+                  <tr><td class="k">Adjusted Date</td>      <td class="v">2026-08-30 <span class="flag">analyst override</span></td></tr>
+                </table>
+              </div>
+
+              <div class="drawer-section">
+                <h6>How this amount was calculated</h6>
+                <table class="drawer-table">
+                  <tr><td class="k">Net Value (Local)</td>  <td class="v">€60,127.18</td></tr>
+                  <tr><td class="k">FX Rate at Forecast</td><td class="v">1.3596 <span class="reason-cell">(frozen at snapshot)</span></td></tr>
+                  <tr><td class="k">Collectable Ratio</td>  <td class="v">1.00 <span class="reason-cell">(fully delivered + fully invoiced)</span></td></tr>
+                  <tr class="calc-line"><td class="k">Estimated Amount</td><td class="v">$81,740</td></tr>
+                  <tr><td class="k">Adjusted Amount</td>    <td class="v">$81,740 <span class="reason-cell">(unchanged)</span></td></tr>
+                </table>
+              </div>
+
+              <div class="drawer-section">
+                <h6>Adjustments</h6>
+                <table class="drawer-table">
+                  <tr><td class="k">Date changed</td><td class="v">2026-08-16 → 2026-08-30</td></tr>
+                  <tr><td class="k">By</td><td class="v">nazeerul.hazard@hmdglobal.com</td></tr>
+                  <tr><td class="k">When</td><td class="v">2026-05-08 14:23 UTC</td></tr>
+                  <tr><td class="k">Comment</td><td class="v">"Customer confirmed 2-week delay due to UK port congestion."</td></tr>
+                </table>
+                <div class="mt-2">
+                  <button class="btn btn-sm btn-outline-secondary">↻ Reset to estimated</button>
+                  <button class="btn btn-sm btn-outline-primary">Edit adjustment</button>
+                </div>
+              </div>
+
+              <div class="drawer-section">
+                <h6>OB Line</h6>
+                <table class="drawer-table">
+                  <tr><td class="k">Sales Order / Item</td><td class="v">4500123612 / 30</td></tr>
+                  <tr><td class="k">Material</td>          <td class="v">HMD-5G-XR21 · Mid-tier 5G handset</td></tr>
+                  <tr><td class="k">Quantities</td>        <td class="v">Confirmed 1,500 · Delivered 1,500 · Invoiced 1,500</td></tr>
+                  <tr><td class="k">PGI · Shipment</td>    <td class="v">2026-05-18 · 2026-05-20</td></tr>
+                  <tr><td class="k">Incoterms</td>         <td class="v">CIP · Customer Warehouse</td></tr>
+                  <tr><td class="k">Status flags</td>     <td class="v"><span class="check">none</span></td></tr>
+                </table>
+              </div>
+            </div>
+          </td>
+        </tr>
+
+        <!-- Row 5: LC with NULL P_Term_Num — fell back to default -->
+        <tr class="row-mismatch">
+          <td class="expander" onclick="toggleDrawer(this)">▸</td>
+          <td>Ghamdan General Trading<br><span class="reason-cell">1002498 · AMEA</span></td>
+          <td>4500123720 / 10</td>
+          <td class="date">2026-05-21</td>
+          <td><span class="badge-stage badge-LC">LC</span></td>
+          <td>21 d <span class="flag">DefaultLcConst</span></td>
+          <td class="reason-cell">PGI + 0 + 21 (DefaultLcConst — customer has no P_Term_Num)</td>
+          <td class="date">2026-06-11</td>
+          <td class="date">2026-06-11</td>
+          <td class="num">$112,500</td>
+          <td class="num">$112,500</td>
+          <td><button class="action-icon" title="Adjust">✎</button></td>
+        </tr>
+
+        <!-- Row 6: Category mismatch (OB says Terms, SapCustomer says ADV) -->
+        <tr class="row-mismatch">
+          <td class="expander" onclick="toggleDrawer(this)">▸</td>
+          <td>Redington Gulf FZE<br><span class="reason-cell">1002477 · AMEA</span></td>
+          <td>4500123845 / 50</td>
+          <td class="date">2026-05-23</td>
+          <td><span class="badge-stage badge-Terms">Terms</span> <span class="flag">SAP says ADV</span></td>
+          <td>30 d <span class="reason-cell">(CustMaster)</span></td>
+          <td class="reason-cell">PGI + 0 + 30 (CustMaster) · OB category overrides SAP</td>
+          <td class="date">2026-06-22</td>
+          <td class="date">2026-06-22</td>
+          <td class="num">$67,200</td>
+          <td class="num">$67,200</td>
+          <td><button class="action-icon" title="Adjust">✎</button></td>
+        </tr>
+
+        <!-- Row 7: Unclassified — needs review -->
+        <tr class="row-unclass">
+          <td class="expander" onclick="toggleDrawer(this)">▸</td>
+          <td>Unknown Distributor APAC<br><span class="reason-cell">1002999 · APAC</span></td>
+          <td>4500123901 / 10</td>
+          <td class="date">2026-05-25</td>
+          <td><span class="badge-stage badge-Unclassified">Unclassified</span></td>
+          <td>— <span class="flag danger">no category</span></td>
+          <td class="reason-cell">Payment Category 'CASH' not recognised — excluded from forecast</td>
+          <td class="date">—</td>
+          <td class="date">—</td>
+          <td class="num">$32,400</td>
+          <td class="num">—</td>
+          <td><button class="action-icon" title="Classify">✎</button></td>
+        </tr>
+
+        <!-- Row 8: Inactive customer -->
+        <tr class="row-mismatch">
+          <td class="expander" onclick="toggleDrawer(this)">▸</td>
+          <td>Discontinued LLC <span class="flag">IsActive=0</span><br><span class="reason-cell">1003142 · AMEA</span></td>
+          <td>4500123950 / 20</td>
+          <td class="date">2026-05-19</td>
+          <td><span class="badge-stage badge-Terms">Terms</span></td>
+          <td>60 d <span class="reason-cell">(CustMaster)</span></td>
+          <td class="reason-cell">PGI + 0 + 60 (CustMaster) · ⚠ customer inactive in SAP</td>
+          <td class="date">2026-07-18</td>
+          <td class="date">2026-07-18</td>
+          <td class="num">$18,720</td>
+          <td class="num">$18,720</td>
+          <td><button class="action-icon" title="Review">✎</button></td>
+        </tr>
+
+        <!-- Row 9: Backlog entry -->
+        <tr class="row-backlog">
+          <td class="expander" onclick="toggleDrawer(this)">▸</td>
+          <td>Synnex Technology Intl<br><span class="reason-cell">1002632 · APAC · BACKLOG</span></td>
+          <td>—</td>
+          <td class="date">—</td>
+          <td><span class="badge-stage badge-Backlog">Backlog</span></td>
+          <td>—</td>
+          <td class="reason-cell">Manual backlog · carried from W17-2026 unpaid invoices</td>
+          <td class="date">2026-05-22</td>
+          <td class="date">2026-05-22</td>
+          <td class="num">$240,000</td>
+          <td class="num">$240,000</td>
+          <td><button class="action-icon" title="Edit backlog">✎</button></td>
+        </tr>
+
+        <!-- Row 10: Credit Note -->
+        <tr class="row-creditnote">
+          <td class="expander" onclick="toggleDrawer(this)">▸</td>
+          <td>JEG and Sons<br><span class="reason-cell">1002320 · US10 · CREDIT NOTE</span></td>
+          <td>CN-2026-0142</td>
+          <td class="date">—</td>
+          <td><span class="badge-stage badge-CreditNote">Credit Note</span></td>
+          <td>—</td>
+          <td class="reason-cell">CFO entry · price protection Q1 · reduces customer remittance</td>
+          <td class="date">2026-06-05</td>
+          <td class="date">2026-06-05</td>
+          <td class="num" style="color:#9d174d">−$45,000</td>
+          <td class="num" style="color:#9d174d">−$45,000</td>
+          <td><button class="action-icon" title="Edit CN">✎</button></td>
+        </tr>
+
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <!-- Submit bar -->
+  <div class="submit-bar">
+    <div>
+      <strong>Ready to submit W19-2026 forecast?</strong>
+      <div class="ob-page-subtitle">14 rows need review · once submitted, lines are locked for accuracy tracking.</div>
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-outline-secondary">Save draft</button>
+      <button class="btn btn-success">✓ Submit Version W19-2026</button>
+    </div>
+  </div>
+
+  <!-- ─────────────────────────────────────────────────────────────────────── -->
+  <!-- Addenda — design updates locked in since the initial mockup was written. -->
+  <!-- New entries go ON TOP so the newest decisions are seen first.            -->
+  <!-- ─────────────────────────────────────────────────────────────────────── -->
+  <div class="card mt-5 border-secondary">
+    <div class="card-header bg-secondary bg-opacity-10 fw-semibold">
+      Addenda — design updates locked in since this mockup was written
+    </div>
+    <div class="card-body small">
+
+      <!-- ── Backlog rule (canonical) ─────────────────────────────────────── -->
+      <h6 class="mt-2 mb-1">Backlog rule (canonical)</h6>
+      <p class="mb-1">
+        A line is <strong>Backlog</strong> when it was supposed to ship already, has no blocks
+        or rejections, and hasn't been invoiced yet. Sourced from the OB_Integration project's
+        <code>ob.vw_OB_Excel.IsBacklog</code> column — the forecast module should consume that
+        value directly rather than reimplementing the logic.
+      </p>
+<pre class="mb-2 small bg-light p-2 rounded"><code>IsBacklog = 'Backlog' WHEN
+    [PGI Date]           &lt; TODAY() - 2 days
+AND [Allocation Block]   IS NULL / blank
+AND [Rejection Reason]   IS NULL / blank
+AND [Invoiced Quantity]  = 0 (or NULL)
+ELSE NULL</code></pre>
+
+      <!-- ── Derivations live in views ────────────────────────────────────── -->
+      <h6 class="mt-3 mb-1">Derivations live in views, not in tables</h6>
+      <p class="mb-2">
+        OB_Integration switched to a view-based pattern: all derived columns (<code>FxRate</code>,
+        <code>NetValue$</code>, <code>IsBacklog</code>, …) live in <code>ob.vw_OB_Excel</code>.
+        The forecast module should adopt the same pattern for its derivations — change the rule
+        in one place, no ETL re-run, every consumer sees the new value on the next refresh.
+      </p>
+
+      <!-- ── Payment date formula confirmations ───────────────────────────── -->
+      <h6 class="mt-3 mb-1">Payment date formula — final</h6>
+      <ul class="mb-2">
+        <li><strong>ADV</strong> → <code>PGI + AdvanceDays</code> (constant, default −7)</li>
+        <li><strong>LC</strong>  → <code>PGI + BillingLagDays + COALESCE(SapCustomer.P_Term_Num, DefaultLcDays)</code></li>
+        <li><strong>Terms</strong> → <code>PGI + BillingLagDays + COALESCE(SapCustomer.P_Term_Num, DefaultTermsDays)</code></li>
+        <li>OB row-level <code>Payment Category</code> takes precedence; <code>SapCustomer.CreditCategory</code> is the fallback only when OB is NULL</li>
+      </ul>
+
+      <!-- ── Credit notes behaviour ───────────────────────────────────────── -->
+      <h6 class="mt-3 mb-1">Credit notes</h6>
+      <p class="mb-2">
+        CFO-entered CNs reduce the forecast (<code>AmountSign = −1</code>) but
+        <strong>never appear in bank actuals</strong> — customers deduct CNs from the invoice
+        they pay. Exclude CN lines from the accuracy denominator.
+      </p>
+
+      <!-- ── Sold-To / Payer ──────────────────────────────────────────────── -->
+      <h6 class="mt-3 mb-1">Sold-To vs Payer</h6>
+      <p class="mb-2">
+        OB carries <strong>Sold-To only</strong>; no separate Payer column. Drop the
+        <code>PayerCustomerBridge</code> table from the v1 design. Direct join:
+        <code>SoldToParty (OB) = SapAccountNo (vw_PaymentDetails) = SapAccountNo (SapCustomer)</code>.
+      </p>
+
+      <!-- ── Cycle + UI clarifications ────────────────────────────────────── -->
+      <h6 class="mt-3 mb-1">Cycle</h6>
+      <ul class="mb-2">
+        <li>Weekly <strong>Friday submission</strong>; horizon starts the following Monday (ISO week labelling, e.g. <code>W19-2026</code>)</li>
+        <li>Default horizon: 13 weeks (configurable in <code>forecast.Config</code>)</li>
+        <li>Currency: USD and Local both stored; <code>FxRateAtForecast</code> frozen on each snapshot/version</li>
+      </ul>
+
+      <!-- ── Accuracy join key ────────────────────────────────────────────── -->
+      <h6 class="mt-3 mb-1">Accuracy join key</h6>
+      <p class="mb-2">
+        Customer × ISO week. Forecast: sum of <code>AdjustedAmountUsd × AmountSign</code> from
+        <code>forecast.VersionLine</code>. Actuals: sum of <code>AmountUSD</code> from
+        <code>cashflow.vw_PaymentDetails</code>, joined on <code>SapAccountNo</code> and
+        <code>(IsoYear, IsoWeek)</code> against the forecast's <code>AdjustedPaymentDate</code>.
+      </p>
+
+    </div>
+  </div>
+
+  <p class="text-muted small mt-4 mb-0">
+    Mockup · Collection Forecast module · Click ▸ on any row to expand its drawer.
+  </p>
+</main>
+
+<script>
+  // Toggle the next drawer row when an expander is clicked.
+  // For the static demo, row 4 (Telefonica) is shown pre-expanded.
+  function toggleDrawer(el) {
+    el.classList.toggle('open');
+    el.textContent = el.classList.contains('open') ? '▾' : '▸';
+
+    const row = el.closest('tr');
+    let next = row.nextElementSibling;
+    if (next && next.classList.contains('drawer-row')) {
+      next.style.display = (next.style.display === 'none') ? '' : 'none';
+      return;
+    }
+
+    // Build a stub drawer for rows that don't have a hand-crafted one
+    const tr = document.createElement('tr');
+    tr.className = 'drawer-row';
+    tr.innerHTML = `
+      <td colspan="12">
+        <div class="drawer">
+          <div class="drawer-section">
+            <h6>How this date was calculated</h6>
+            <div class="text-muted small">Full drawer would render here with PGI, category, term days, and config values used.</div>
+          </div>
+          <div class="drawer-section">
+            <h6>OB Line</h6>
+            <div class="text-muted small">Source row details from ob.OB_Excel.</div>
+          </div>
+        </div>
+      </td>`;
+    row.parentNode.insertBefore(tr, row.nextSibling);
+  }
+
+  // Mark the Telefonica row's expander as already open on load
+  document.addEventListener('DOMContentLoaded', () => {
+    const drawerRow = document.querySelector('.drawer-row');
+    if (drawerRow) {
+      const prev = drawerRow.previousElementSibling;
+      const exp  = prev.querySelector('.expander');
+      exp.classList.add('open');
+      exp.textContent = '▾';
+    }
+  });
+</script>
+</body>
+</html>

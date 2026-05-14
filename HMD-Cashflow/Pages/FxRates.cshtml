@@ -1,0 +1,224 @@
+@page
+@model FxRatesModel
+@{
+    ViewData["Title"] = "FX Rates";
+}
+
+<h2 class="mb-1">FX Rate Management</h2>
+<p class="text-muted mb-4">
+    Rates are used during ETL to compute <strong>NetValue$</strong> (USD equivalent of Net Value).
+    Formula: <code>NetValue$ = Net Value × RateToUSD</code>.
+    USD is always 1.0 and cannot be edited.
+</p>
+
+<div class="d-flex gap-2 mb-3">
+    <button class="btn btn-outline-primary" onclick="fetchFromApi()">
+        &#8635; Refresh from API
+    </button>
+    <button class="btn btn-success" id="saveBtn" onclick="saveRates()" disabled>
+        &#10003; Save Changes
+    </button>
+    <span id="statusMsg" class="align-self-center text-muted small ms-2"></span>
+</div>
+
+<div id="apiBanner" class="alert alert-info d-none" role="alert"></div>
+
+<div class="card">
+    <div class="card-body p-0">
+        <table class="table table-sm table-hover mb-0" id="ratesTable">
+            <thead class="table-dark">
+                <tr>
+                    <th style="width:120px">Currency</th>
+                    <th style="width:180px">Rate to USD</th>
+                    <th>Last Updated</th>
+                    <th style="width:80px"></th>
+                </tr>
+            </thead>
+            <tbody id="ratesBody">
+                <tr><td colspan="4" class="text-muted text-center py-3">Loading…</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add new currency row -->
+<div class="card mt-3">
+    <div class="card-header fw-semibold">Add Currency</div>
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-auto">
+                <label class="form-label small">Currency Code</label>
+                <input type="text" id="newCurrency" class="form-control form-control-sm"
+                       placeholder="e.g. AED" maxlength="10" style="width:120px"
+                       oninput="this.value = this.value.toUpperCase()">
+            </div>
+            <div class="col-auto">
+                <label class="form-label small">Rate to USD</label>
+                <input type="number" id="newRate" class="form-control form-control-sm"
+                       placeholder="e.g. 0.272" min="0.000001" step="0.000001" style="width:160px">
+            </div>
+            <div class="col-auto">
+                <button class="btn btn-sm btn-primary" onclick="addCurrency()">Add</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    // In-memory working set: currency -> { rateToUsd, updatedAt, dirty }
+    let workingRates = {};
+
+    async function loadRates() {
+        const resp = await fetch("/FxRates?handler=Rates");
+        const data = await resp.json();
+        workingRates = {};
+        data.rates.forEach(r => {
+            workingRates[r.currency] = { rateToUsd: r.rateToUsd, updatedAt: r.updatedAt ?? null, dirty: false };
+        });
+        renderTable();
+    }
+
+    async function fetchFromApi() {
+        setStatus("Fetching from API…");
+        const resp = await fetch("/FxRates?handler=FetchApi");
+        const data = await resp.json();
+        if (!data.success) {
+            setStatus("API error: " + data.error, "danger");
+            return;
+        }
+
+        // Merge API rates into working set — mark as dirty so user can review before saving
+        let added = 0, updated = 0;
+        data.rates.forEach(r => {
+            if (r.currency === "USD") return; // never overwrite USD
+            const existing = workingRates[r.currency];
+            if (!existing) {
+                workingRates[r.currency] = { rateToUsd: r.rateToUsd, updatedAt: null, dirty: true };
+                added++;
+            } else if (existing.rateToUsd !== r.rateToUsd) {
+                workingRates[r.currency].rateToUsd = r.rateToUsd;
+                workingRates[r.currency].dirty = true;
+                updated++;
+            }
+        });
+
+        renderTable();
+        showBanner(`API refresh complete. ${added} new currencies, ${updated} rates updated. Review and click Save Changes to persist.`, "info");
+        setStatus("");
+        document.getElementById("saveBtn").disabled = false;
+    }
+
+    function renderTable() {
+        const tbody = document.getElementById("ratesBody");
+        tbody.innerHTML = "";
+        const priority = ["USD","EUR","GBP","CNY","INR","AED","EGP"];
+        const sorted = Object.entries(workingRates).sort((a, b) => {
+            const ai = priority.indexOf(a[0]), bi = priority.indexOf(b[0]);
+            if (ai !== -1 && bi !== -1) return ai - bi;
+            if (ai !== -1) return -1;
+            if (bi !== -1) return 1;
+            return a[0].localeCompare(b[0]);
+        });
+        if (sorted.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="4" class="text-muted text-center py-3">No rates saved yet.</td></tr>`;
+            return;
+        }
+        sorted.forEach(([currency, info]) => {
+            const isUsd    = currency === "USD";
+            const rowClass = info.dirty ? "table-warning" : "";
+            const tr       = document.createElement("tr");
+            tr.className   = rowClass;
+            tr.dataset.currency = currency;
+            tr.innerHTML = `
+                <td class="fw-semibold">${escHtml(currency)}</td>
+                <td>
+                    ${isUsd
+                        ? `<span class="text-muted">1.000000 (fixed)</span>`
+                        : `<input type="number" class="form-control form-control-sm rate-input"
+                                  value="${info.rateToUsd}" min="0.000001" step="0.000001"
+                                  style="width:150px"
+                                  onchange="markDirty('${escHtml(currency)}', this.value)">`
+                    }
+                </td>
+                <td class="text-muted small">${info.updatedAt ? new Date(info.updatedAt).toLocaleString() : (info.dirty ? "pending save" : "—")}</td>
+                <td>
+                    ${isUsd ? "" : `<button class="btn btn-sm btn-outline-danger" onclick="removeCurrency('${escHtml(currency)}')">Remove</button>`}
+                </td>`;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function markDirty(currency, value) {
+        if (workingRates[currency]) {
+            workingRates[currency].rateToUsd = parseFloat(value);
+            workingRates[currency].dirty = true;
+        }
+        document.getElementById("saveBtn").disabled = false;
+        renderTable();
+    }
+
+    function removeCurrency(currency) {
+        delete workingRates[currency];
+        document.getElementById("saveBtn").disabled = Object.values(workingRates).every(r => !r.dirty);
+        renderTable();
+    }
+
+    function addCurrency() {
+        const currency = document.getElementById("newCurrency").value.trim().toUpperCase();
+        const rate     = parseFloat(document.getElementById("newRate").value);
+        if (!currency || currency.length < 2) { setStatus("Enter a valid currency code.", "danger"); return; }
+        if (!rate || rate <= 0)               { setStatus("Enter a valid rate > 0.", "danger"); return; }
+
+        workingRates[currency] = { rateToUsd: rate, updatedAt: null, dirty: true };
+        document.getElementById("newCurrency").value = "";
+        document.getElementById("newRate").value     = "";
+        document.getElementById("saveBtn").disabled  = false;
+        setStatus("");
+        renderTable();
+    }
+
+    async function saveRates() {
+        const rates = Object.entries(workingRates)
+            .filter(([c, info]) => info.dirty || c === "USD")
+            .map(([currency, info]) => ({ currency, rateToUsd: info.rateToUsd }));
+
+        if (rates.length === 0) { setStatus("Nothing to save."); return; }
+
+        setStatus("Saving…");
+        const resp = await fetch("/FxRates?handler=Save", {
+            method:  "POST",
+            headers: { "Content-Type": "application/json" },
+            body:    JSON.stringify({ rates })
+        });
+        const data = await resp.json();
+        if (data.success) {
+            setStatus(`Saved ${data.saved} rate(s).`, "success");
+            document.getElementById("saveBtn").disabled = true;
+            hideBanner();
+            await loadRates();
+        } else {
+            setStatus("Save failed: " + data.error, "danger");
+        }
+    }
+
+    function showBanner(msg, type) {
+        const el = document.getElementById("apiBanner");
+        el.className = `alert alert-${type}`;
+        el.textContent = msg;
+    }
+    function hideBanner() {
+        document.getElementById("apiBanner").className = "alert alert-info d-none";
+    }
+    function setStatus(msg, type = "") {
+        const el = document.getElementById("statusMsg");
+        el.textContent = msg;
+        el.className   = `align-self-center small ms-2 ${type ? "text-" + type : "text-muted"}`;
+    }
+    function escHtml(str) {
+        return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    window.addEventListener("load", loadRates);
+</script>
+}

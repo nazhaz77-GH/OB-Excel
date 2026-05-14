@@ -23,4 +23,16 @@ public class AppConfig
     public string? SharePointFilePath { get; set; }
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    // Master switch for the background ETL scheduler. When false, all slots are paused regardless of their individual IsEnabled state.
+    public bool ScheduleEnabled { get; set; } = true;
+
+    // Last successful upload metadata — surfaced on /FileSource and via /api/orderbook/status
+    [MaxLength(255)]
+    public string? LastUploadedFileName { get; set; }
+
+    public DateTime? LastUploadedAt { get; set; }
+
+    [MaxLength(200)]
+    public string? LastUploadedBy { get; set; }
 }

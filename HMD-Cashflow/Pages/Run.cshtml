@@ -7,6 +7,44 @@
 <h2 class="mb-4">Run ETL Pipeline</h2>
 <p class="text-muted">Reads the orderbook Excel file, applies field mappings, and bulk loads into <strong>ob.OB_Excel</strong>. The target table is truncated before each load.</p>
 
+@{
+    // What file will the next ETL run use? Local => last uploaded file; SharePoint => the configured SharePoint path
+    var sourceFileLabel =
+        Model.FileSource == "SharePoint"
+            ? (string.IsNullOrWhiteSpace(Model.SharePointFilePath) ? null : System.IO.Path.GetFileName(Model.SharePointFilePath!.TrimEnd('/')))
+            : Model.LastUploadedFileName;
+}
+
+@if (!string.IsNullOrWhiteSpace(sourceFileLabel))
+{
+    <div class="card mb-3 border-info">
+        <div class="card-body py-2 small">
+            <div class="d-flex flex-wrap gap-3 align-items-center">
+                <div>
+                    <span class="text-muted">Source:</span>
+                    <span class="badge bg-info text-dark">@Model.FileSource</span>
+                </div>
+                <div>
+                    <span class="text-muted">Next ETL will read:</span>
+                    <strong>@sourceFileLabel</strong>
+                </div>
+                @if (Model.FileSource == "Local" && Model.LastUploadedAt.HasValue)
+                {
+                    <div>
+                        <span class="text-muted">Uploaded:</span>
+                        @Model.LastUploadedAt.Value.ToString("dd MMM yyyy HH:mm") UTC
+                        @if (!string.IsNullOrWhiteSpace(Model.LastUploadedBy))
+                        {
+                            <span class="text-muted">by</span>
+                            <span>@Model.LastUploadedBy</span>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
 <div class="card mb-4">
     <div class="card-body">
         <div class="d-flex align-items-center gap-3 mb-3">
@@ -23,6 +61,58 @@
         </div>
     </div>
 </div>
+
+<!-- Recent runs -->
+@if (Model.RecentRuns.Count > 0)
+{
+    <div class="card mb-4">
+        <div class="card-header fw-semibold">Recent Runs</div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0 align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>Started (UTC)</th>
+                        <th>Trigger</th>
+                        <th>By</th>
+                        <th>Status</th>
+                        <th>Rows</th>
+                        <th>Duplicates</th>
+                        <th>Duration</th>
+                        <th>File</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in Model.RecentRuns)
+                    {
+                        var statusClass = r.Status switch
+                        {
+                            "Success" => "text-success",
+                            "Failed"  => "text-danger",
+                            "Running" => "text-warning",
+                            _         => "text-muted"
+                        };
+                        <tr>
+                            <td class="font-monospace small">@r.StartedAt.ToString("dd MMM yyyy HH:mm:ss")</td>
+                            <td><span class="badge bg-light text-dark">@r.TriggerType</span></td>
+                            <td class="small text-muted">@(r.TriggeredBy ?? "—")</td>
+                            <td class="@statusClass fw-semibold">@r.Status</td>
+                            <td class="text-end font-monospace small">@(r.RowsLoaded?.ToString("N0") ?? "—")</td>
+                            <td class="text-end font-monospace small">@(r.DuplicateRows?.ToString("N0") ?? "—")</td>
+                            <td class="font-monospace small">@(r.DurationSeconds.HasValue ? $"{r.DurationSeconds}s" : "—")</td>
+                            <td class="small" style="max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap" title="@r.ResolvedFileName">@r.ResolvedFileName</td>
+                        </tr>
+                        @if (r.Status == "Failed" && !string.IsNullOrWhiteSpace(r.ErrorMessage))
+                        {
+                            <tr>
+                                <td colspan="8" class="small text-danger ps-4">@r.ErrorMessage</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
 
 <!-- Duplicates review panel — hidden until duplicates exist -->
 <div id="dupPanel" style="display:none">
@@ -61,8 +151,38 @@
         .withAutomaticReconnect()
         .build();
 
-    connection.on("ReceiveLog", msg => appendLog(msg));
+    connection.on("ReceiveLog", msg => {
+        // Internal marker — refresh the status badge but don't show in log
+        if (msg.includes("__ETL_STATUS_CHANGED__")) {
+            refreshStatusBadge();
+            // Also reload the page after a short delay so Recent Runs picks up the new row
+            setTimeout(() => location.reload(), 1500);
+            return;
+        }
+        appendLog(msg);
+    });
     connection.onclose(() => setStatus("secondary", "Idle"));
+
+    async function refreshStatusBadge() {
+        try {
+            const resp = await fetch('?handler=Status');
+            const s    = await resp.json();
+            if (s.isRunning) {
+                const trigger = s.triggerType === "Scheduled" ? "Scheduled" : "Manual";
+                const since   = s.runningSince ? new Date(s.runningSince).toUTCString().substring(17, 22) : "";
+                setStatus("warning", `Running (${trigger}${since ? " since " + since + " UTC" : ""})`);
+                document.getElementById("runBtn").disabled    = true;
+                document.getElementById("runBtn").textContent = "⏳ Running…";
+            } else {
+                setStatus("secondary", "Idle");
+                enableRunBtn();
+            }
+        } catch (e) {
+            console.error("status refresh failed", e);
+        }
+    }
+
+    window.addEventListener("load", refreshStatusBadge);
 
     let connectionReady = connection.start()
         .then(() => console.log("SignalR connected, id:", connection.connectionId))

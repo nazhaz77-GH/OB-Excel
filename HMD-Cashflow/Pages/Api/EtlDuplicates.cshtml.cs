@@ -26,9 +26,9 @@ public class EtlDuplicatesModel(SqlBulkCopyService sql) : PageModel
             .Select(c => c.ColumnName)
             .ToList();
 
-        // Group by Seeker
+        // Group by composite PK: Seeker + Material Code + Ext. Delivery ID + Outbound Delivery
         var groups = dt.Rows.Cast<DataRow>()
-            .GroupBy(r => r["Seeker"]?.ToString() ?? "")
+            .GroupBy(r => $"{r["Seeker"]}||{r["Material Code"]}||{r["Ext. Delivery ID"]}||{r["Outbound Delivery"]}")
             .Select(g =>
             {
                 var rows = g.ToList();
@@ -40,9 +40,10 @@ public class EtlDuplicatesModel(SqlBulkCopyService sql) : PageModel
                     return vals.Count > 1;
                 }).ToHashSet();
 
+                var parts = g.Key.Split("||");
                 return new
                 {
-                    seeker   = g.Key,
+                    seeker = $"Seeker: {parts[0]} | Material: {parts[1]} | Ext.Del: {parts[2]} | OB Del: {parts[3]}",
                     diffCols = diffCols.ToList(),
                     rows     = rows.Select(r => new
                     {

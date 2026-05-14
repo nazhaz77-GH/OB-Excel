@@ -17,8 +17,11 @@ builder.Services.AddDbContext<AppDbContext>(opt =>
 builder.Services.AddScoped<ExcelService>();
 builder.Services.AddScoped<SqlBulkCopyService>();
 builder.Services.AddScoped<ConfigService>();
+builder.Services.AddScoped<FxRateService>();
 builder.Services.AddSingleton<GraphApiService>();
+builder.Services.AddSingleton<EtlStatusService>();
 builder.Services.AddSingleton<EtlPipelineService>();
+builder.Services.AddHostedService<ScheduledEtlService>();
 
 var app = builder.Build();
 

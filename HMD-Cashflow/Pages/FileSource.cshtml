@@ -15,6 +15,28 @@
     </div>
 }
 
+@if (!string.IsNullOrWhiteSpace(Model.AppConfig.LastUploadedFileName) && Model.AppConfig.LastUploadedAt.HasValue)
+{
+    <div class="card mb-4 border-success">
+        <div class="card-body py-3">
+            <div class="d-flex align-items-center gap-3">
+                <div class="text-success" style="font-size:1.5rem">&#10003;</div>
+                <div class="flex-grow-1">
+                    <div class="fw-semibold">Last successful upload</div>
+                    <div>
+                        <span class="text-monospace">@Model.AppConfig.LastUploadedFileName</span>
+                        <span class="text-muted"> &middot; @Model.AppConfig.LastUploadedAt.Value.ToString("dd MMM yyyy HH:mm") UTC</span>
+                        @if (!string.IsNullOrWhiteSpace(Model.AppConfig.LastUploadedBy))
+                        {
+                            <span class="text-muted"> &middot; by @Model.AppConfig.LastUploadedBy</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 <form method="post" asp-page-handler="Save" id="fileSourceForm" enctype="multipart/form-data">
     @Html.AntiForgeryToken()
 
@@ -59,18 +81,68 @@
     <div id="spSection" class="card mb-4" style="@(Model.AppConfig.FileSource != "SharePoint" ? "display:none" : "")">
         <div class="card-header fw-semibold">SharePoint Settings</div>
         <div class="card-body">
+            <!-- How-to help (collapsible) -->
+            <div class="alert alert-info py-2 px-3 mb-3 small" style="cursor:pointer"
+                 data-bs-toggle="collapse" data-bs-target="#spHelp"
+                 aria-expanded="false" aria-controls="spHelp">
+                <strong>How do I fill these fields?</strong>
+                <span class="text-muted ms-1">click to expand</span>
+            </div>
+            <div id="spHelp" class="collapse mb-3">
+                <div class="card card-body small bg-light">
+                    <p class="fw-semibold mb-1">SharePoint site URL</p>
+                    <p class="mb-2">
+                        The base URL of the Teams site, with no document library or file path.
+                        Open SharePoint in your browser, navigate to the site, and copy everything up to the team name.
+                    </p>
+                    <p class="mb-2">
+                        Example: <code>https://mobileintra.sharepoint.com/teams/ordermanagement</code>
+                    </p>
+
+                    <p class="fw-semibold mb-1 mt-3">File path (relative to drive root)</p>
+                    <p class="mb-2">
+                        The path to the file <em>inside</em> the default document library — <strong>do NOT include</strong>
+                        <code>/Shared Documents/</code> at the start. SharePoint's web UI shows this as "Documents" in the breadcrumb,
+                        but the path you supply must start with the first folder <em>after</em> Documents.
+                    </p>
+                    <ul class="mb-2">
+                        <li>Exact file (changes daily):
+                            <code>/Reports/Global OB/CloudERP Global OB/S4HANA Global OB 20260514-PM.xlsb</code>
+                        </li>
+                        <li>Wildcard (auto-picks the most recently modified file):
+                            <code>/Reports/Global OB/CloudERP Global OB/S4HANA Global OB *.xlsb</code>
+                            <span class="text-muted">— recommended</span>
+                        </li>
+                    </ul>
+
+                    <p class="fw-semibold mb-1 mt-3">Verify your entries</p>
+                    <p class="mb-0">
+                        Click <strong>Test Connection</strong> below — it returns
+                        <code>Connected. Latest file: &lt;filename&gt; (modified …)</code> on success,
+                        or a specific error message indicating which step failed.
+                    </p>
+                </div>
+            </div>
+
             <div class="row g-3">
                 <div class="col-md-6">
                     <label class="form-label">SharePoint site URL</label>
                     <input type="text" class="form-control" name="AppConfig.SharePointSiteUrl"
                            value="@Model.AppConfig.SharePointSiteUrl"
-                           placeholder="https://mobileintra.sharepoint.com/teams/MySite">
+                           placeholder="https://mobileintra.sharepoint.com/teams/ordermanagement">
+                    <div class="form-text">
+                        Example: <code>https://mobileintra.sharepoint.com/teams/ordermanagement</code>
+                    </div>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label">File path (relative to drive root)</label>
                     <input type="text" class="form-control" name="AppConfig.SharePointFilePath"
                            value="@Model.AppConfig.SharePointFilePath"
-                           placeholder="/Shared Documents/Cashflow/orderbook.xlsx">
+                           placeholder="/Reports/Global OB/CloudERP Global OB/S4HANA Global OB *.xlsb">
+                    <div class="form-text">
+                        Exact: <code>/Reports/Global OB/CloudERP Global OB/S4HANA Global OB 20260514-PM.xlsb</code><br>
+                        Wildcard (recommended): <code>/Reports/Global OB/CloudERP Global OB/S4HANA Global OB *.xlsb</code> — picks the latest file each run.
+                    </div>
                 </div>
             </div>
 
@@ -89,7 +161,20 @@
 
     <input type="hidden" name="AppConfig.Id" value="@Model.AppConfig.Id">
 
-    <button type="submit" class="btn btn-primary">Save</button>
+    <!-- Upload progress (shown only when a file is being uploaded) -->
+    <div id="uploadProgressContainer" class="mb-3" style="display:none">
+        <div class="progress" style="height:24px">
+            <div id="uploadProgressBar"
+                 class="progress-bar progress-bar-striped progress-bar-animated"
+                 role="progressbar"
+                 style="width:0%">0%</div>
+        </div>
+        <div class="form-text mt-1" id="uploadProgressText">
+            Uploading file &mdash; please don't close this tab.
+        </div>
+    </div>
+
+    <button type="submit" class="btn btn-primary" id="saveBtn">Save</button>
 </form>
 
 @section Scripts {
@@ -98,6 +183,75 @@ function toggleSource(val) {
     document.getElementById('localSection').style.display = val === 'Local'       ? '' : 'none';
     document.getElementById('spSection').style.display    = val === 'SharePoint'  ? '' : 'none';
 }
+
+// Intercept form submit ONLY when a file is selected, to show upload progress.
+// Without a file, fall through to the normal HTML form post (fast, no progress needed).
+document.getElementById('fileSourceForm').addEventListener('submit', function (e) {
+    const fileInput = this.querySelector('input[type="file"]');
+    const hasFile   = fileInput && fileInput.files && fileInput.files.length > 0;
+    if (!hasFile) return; // no file, default form submission
+
+    e.preventDefault();
+
+    const form      = this;
+    const saveBtn   = document.getElementById('saveBtn');
+    const container = document.getElementById('uploadProgressContainer');
+    const bar       = document.getElementById('uploadProgressBar');
+    const text      = document.getElementById('uploadProgressText');
+
+    saveBtn.disabled  = true;
+    saveBtn.textContent = 'Uploading…';
+    container.style.display = '';
+    bar.style.width   = '0%';
+    bar.textContent   = '0%';
+
+    const fileSize = fileInput.files[0].size;
+    const fileName = fileInput.files[0].name;
+    text.textContent = `Uploading ${fileName} (${(fileSize / 1024 / 1024).toFixed(1)} MB) — please don't close this tab.`;
+
+    const xhr = new XMLHttpRequest();
+    const url = form.action || (window.location.pathname + '?handler=Save');
+
+    xhr.upload.addEventListener('progress', function (ev) {
+        if (!ev.lengthComputable) return;
+        const pct = Math.round((ev.loaded / ev.total) * 100);
+        bar.style.width = pct + '%';
+        bar.textContent = pct + '%';
+
+        if (pct >= 100) {
+            bar.classList.remove('progress-bar-animated');
+            text.textContent = 'Upload complete — saving configuration…';
+        }
+    });
+
+    xhr.addEventListener('load', function () {
+        if (xhr.status >= 200 && xhr.status < 400) {
+            bar.classList.remove('progress-bar-animated', 'progress-bar-striped');
+            bar.classList.add('bg-success');
+            bar.textContent = 'Done';
+            text.textContent = 'Configuration saved. Refreshing…';
+            // Reload the page so the TempData success message renders
+            window.location.href = window.location.pathname;
+        } else {
+            bar.classList.add('bg-danger');
+            bar.textContent = 'Upload failed';
+            text.textContent = 'Server returned status ' + xhr.status + '. Please retry.';
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Save';
+        }
+    });
+
+    xhr.addEventListener('error', function () {
+        bar.classList.add('bg-danger');
+        bar.textContent = 'Network error';
+        text.textContent = 'Upload failed due to a network error. Please retry.';
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save';
+    });
+
+    xhr.open('POST', url, true);
+    xhr.send(new FormData(form));
+});
 
 async function testConnection() {
     const result = document.getElementById('testResult');

@@ -6,11 +6,66 @@
     var exactCount   = Model.ValidationResults.Count(r => r.Status == MatchStatus.Exact);
     var slightCount  = Model.ValidationResults.Count(r => r.Status == MatchStatus.Slight);
     var missingCount = Model.ValidationResults.Count(r => r.Status == MatchStatus.Missing);
-    var seekerBlocked = Model.ValidationResults.Any(r => r.SqlColumnName == "Seeker" && r.Status == MatchStatus.Missing);
+
+    // Any Required column missing from Excel blocks the load.
+    var blockingMissing = Model.Mappings
+        .Where(m => m.IsRequired)
+        .Where(m => Model.ValidationResults.Any(r => r.SqlColumnName == m.SqlColumnName && r.Status == MatchStatus.Missing))
+        .Select(m => m.SqlColumnName)
+        .ToList();
 }
 
 <h2 class="mb-4">Field Mapping</h2>
 <p class="text-muted">Map the 114 fixed SQL column names to their corresponding Excel header names. Save your mapping, then use Validate to check against an Excel file.</p>
+
+<!-- How-to help -->
+<div class="card mb-4 border-info">
+    <div class="card-header bg-info bg-opacity-10 d-flex justify-content-between align-items-center"
+         style="cursor:pointer" data-bs-toggle="collapse" data-bs-target="#howToHelp"
+         aria-expanded="false" aria-controls="howToHelp">
+        <span class="fw-semibold">How does field mapping work?</span>
+        <span class="text-info small">click to expand</span>
+    </div>
+    <div id="howToHelp" class="collapse">
+        <div class="card-body small">
+            <p class="mb-2">
+                The orderbook Excel from SAP has 114 column headers. The database has 114 fixed column names.
+                This page lets you tell the app <strong>which Excel header corresponds to which database column</strong>.
+                The mapping is saved once and shared across all users.
+            </p>
+
+            <p class="mb-1 fw-semibold">Typical workflow:</p>
+            <ol class="mb-2">
+                <li>Click <strong>Validate</strong> to compare the saved mapping against the current Excel file.</li>
+                <li>Each row turns a colour: <span class="text-success">green = OK</span>,
+                    <span class="text-warning">amber = slight mismatch</span>,
+                    <span class="text-danger">red = missing</span>.</li>
+                <li>Fix any amber or red rows, then run the ETL.</li>
+            </ol>
+
+            <p class="mb-1 fw-semibold">The three action buttons:</p>
+            <ul class="mb-2">
+                <li><strong>Validate</strong> — read-only check; shows what would happen, saves nothing.</li>
+                <li><strong>Accept</strong> (appears on amber/red rows) — saves the corrected name for that <em>single</em> row.</li>
+                <li><strong>Save Mappings</strong> — saves all manual edits in the "Excel Column" boxes at once.</li>
+            </ul>
+
+            <p class="mb-1 fw-semibold">Required columns (4 PK columns):</p>
+            <p class="mb-2">
+                <code>Seeker</code>, <code>Material Code</code>, <code>Ext. Delivery ID</code>, <code>Outbound Delivery</code> are required.
+                If any of them is missing from Excel, the ETL is <strong>blocked</strong> — no "Accept (load NULL)" option.
+                All other 110 columns are optional and can be loaded as NULL if missing.
+            </p>
+
+            <p class="mb-1 fw-semibold">Simple example:</p>
+            <p class="mb-0">
+                The database expects a column called <code>Sales Order Type</code>, but your Excel file has it as <code>SO Type</code>.
+                Type <code>SO Type</code> in the editable Excel Column box for that row, click <strong>Save Mappings</strong>,
+                then Validate — the row turns green. Future ETL runs will now correctly map "SO Type" in Excel to "Sales Order Type" in the database.
+            </p>
+        </div>
+    </div>
+</div>
 
 @if (TempData["Message"] != null)
 {
@@ -26,11 +81,13 @@
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>
 }
-@if (seekerBlocked)
+@if (blockingMissing.Count > 0)
 {
     <div class="alert alert-danger" role="alert">
-        <strong>Load blocked:</strong> The required column <strong>Seeker</strong> could not be matched in the Excel file.
-        Correct the mapping below and save before running the ETL.
+        <strong>Load blocked:</strong>
+        @(blockingMissing.Count == 1 ? "The required column " : "The following required columns could not be matched in the Excel file: ")
+        <strong>@string.Join(", ", blockingMissing)</strong>@(blockingMissing.Count == 1 ? " could not be matched in the Excel file." : ".")
+        Correct the mapping(s) below and save before running the ETL.
     </div>
 }
 
@@ -38,21 +95,35 @@
 <div class="card mb-4">
     <div class="card-header fw-semibold">Validate Against Current File</div>
     <div class="card-body">
-        @if (!string.IsNullOrWhiteSpace(Model.CurrentFilePath))
+        @if (Model.CanValidate)
         {
             <p class="text-muted small mb-3">
-                Validating against: <strong>@System.IO.Path.GetFileName(Model.CurrentFilePath)</strong>
+                Validating against
+                @if (Model.CurrentFileSource == "SharePoint")
+                {
+                    <span>SharePoint file:</span>
+                }
+                else
+                {
+                    <span>local file:</span>
+                }
+                <strong>@Model.CurrentFileLabel</strong>
             </p>
         }
         else
         {
-            <p class="text-warning small mb-3">No file uploaded yet. Go to <a href="/FileSource">File Source</a> and upload a file first.</p>
+            <p class="text-warning small mb-3">
+                No file is configured. Go to <a href="/FileSource">File Source</a> and configure a Local upload or SharePoint path first.
+            </p>
         }
         <form method="post" asp-page-handler="Validate">
             @Html.AntiForgeryToken()
-            <button type="submit" class="btn btn-secondary"
-                    @(string.IsNullOrWhiteSpace(Model.CurrentFilePath) ? "disabled" : "")>
+            <button type="submit" class="btn btn-secondary" @(Model.CanValidate ? "" : "disabled")>
                 Validate
+                @if (Model.CurrentFileSource == "SharePoint" && Model.CanValidate)
+                {
+                    <span class="text-muted small">(downloads from SharePoint)</span>
+                }
             </button>
         </form>
     </div>

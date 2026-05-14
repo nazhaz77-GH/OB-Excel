@@ -1,0 +1,136 @@
+@page
+@model ScheduleModel
+@{
+    ViewData["Title"] = "Schedule";
+}
+
+<h2 class="mb-1">Scheduled ETL Runs</h2>
+<p class="text-muted">
+    Configure up to <strong>@ScheduleModel.MaxSlots</strong> daily time slots at which the ETL runs automatically.
+    Each slot fires once per UTC day. Leave a time blank to remove that slot.
+</p>
+
+@if (TempData["Message"] != null)
+{
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        @TempData["Message"]
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+}
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        @TempData["Error"]
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+}
+
+@if (!Model.ScheduleEnabled)
+{
+    <div class="alert alert-warning d-flex align-items-center" role="alert">
+        <strong class="me-2">&#9888; Scheduling is currently OFF.</strong>
+        <span>All slots are paused. Manual <a asp-page="/Run">Run ETL</a> still works as normal.</span>
+    </div>
+}
+
+<form method="post" asp-page-handler="Save">
+    @Html.AntiForgeryToken()
+
+    <!-- Master switch -->
+    <div class="card mb-3 @(Model.ScheduleEnabled ? "border-success" : "border-warning")">
+        <div class="card-body py-3">
+            <div class="form-check form-switch fs-5 d-flex align-items-center gap-2 mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="masterSwitch"
+                       name="ScheduleEnabled" value="true"
+                       @(Model.ScheduleEnabled ? "checked" : "") style="width:3rem; height:1.5rem; cursor:pointer">
+                <!-- Hidden field MUST follow the checkbox so model binder picks 'true' first when checked -->
+                <input type="hidden" name="ScheduleEnabled" value="false" />
+                <label class="form-check-label fw-semibold ms-2" for="masterSwitch">
+                    Scheduling
+                    <span class="fw-normal text-muted ms-2" id="masterSwitchLabel">
+                        @(Model.ScheduleEnabled ? "ON — slots will fire at their configured times" : "OFF — all slots paused")
+                    </span>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body p-0">
+            <table class="table table-sm align-middle mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th style="width:70px">#</th>
+                        <th style="width:160px">Time (UTC)</th>
+                        <th>Label (optional)</th>
+                        <th style="width:120px">Enabled</th>
+                        <th style="width:240px">Last Run (UTC)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (int i = 0; i < Model.Slots.Count; i++)
+                    {
+                        var slot     = Model.Slots[i];
+                        var existing = Model.ExistingSlots.FirstOrDefault(e => e.Id == slot.Id);
+                        <tr>
+                            <td class="text-muted">@(i + 1)</td>
+                            <td>
+                                <input type="hidden" name="Slots[@i].Id" value="@slot.Id" />
+                                <input type="time" class="form-control form-control-sm"
+                                       name="Slots[@i].TimeText"
+                                       value="@slot.TimeText"
+                                       step="60" />
+                            </td>
+                            <td>
+                                <input type="text" class="form-control form-control-sm"
+                                       name="Slots[@i].Label"
+                                       value="@slot.Label"
+                                       maxlength="50"
+                                       placeholder="e.g. Morning, Afternoon" />
+                            </td>
+                            <td>
+                                <input type="checkbox" class="form-check-input"
+                                       name="Slots[@i].IsEnabled" value="true"
+                                       @(slot.IsEnabled ? "checked" : "") />
+                                <!-- Hidden MUST follow the checkbox so model binder picks 'true' first when checked -->
+                                <input type="hidden" name="Slots[@i].IsEnabled" value="false" />
+                            </td>
+                            <td class="text-muted small">
+                                @if (existing?.LastRunAt != null)
+                                {
+                                    <span>@existing.LastRunAt.Value.ToString("dd MMM yyyy HH:mm") UTC</span>
+                                }
+                                else if (existing != null)
+                                {
+                                    <span>—</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="mt-3">
+        <button type="submit" class="btn btn-primary">Save Schedule</button>
+        <a href="/Run" class="btn btn-outline-secondary ms-2">Back to Run ETL</a>
+    </div>
+</form>
+
+<p class="text-muted small mt-4">
+    Times are checked every 30 seconds by the background scheduler. If the app restarts, a missed slot for the current day
+    will still trigger as soon as the app comes back up — provided the slot time has passed and the slot hasn't run yet today.
+</p>
+
+@section Scripts {
+<script>
+    // Live update the helper text next to the master switch
+    document.getElementById('masterSwitch')?.addEventListener('change', function () {
+        document.getElementById('masterSwitchLabel').textContent =
+            this.checked
+                ? 'ON — slots will fire at their configured times'
+                : 'OFF — all slots paused';
+    });
+</script>
+}

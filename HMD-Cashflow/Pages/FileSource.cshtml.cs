@@ -43,7 +43,10 @@ public class FileSourceModel(ConfigService configSvc, GraphApiService graphSvc) 
             await using var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write);
             await UploadedFile.CopyToAsync(fs);
 
-            AppConfig.LocalFilePath = destPath;
+            AppConfig.LocalFilePath        = destPath;
+            AppConfig.LastUploadedFileName = UploadedFile.FileName;   // original name as user picked it
+            AppConfig.LastUploadedAt       = DateTime.UtcNow;
+            AppConfig.LastUploadedBy       = User.Identity?.Name;     // null until SSO is configured
         }
 
         await configSvc.SaveAsync(AppConfig);

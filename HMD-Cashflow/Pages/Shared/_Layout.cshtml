@@ -25,9 +25,17 @@
                 <svg class="ob-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
                 Field Mapping
             </a>
+            <a class="ob-nav-item @(ViewData["Title"]?.ToString() == "FX Rates"      ? "active" : "")" asp-page="/FxRates">
+                <svg class="ob-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+                FX Rates
+            </a>
             <a class="ob-nav-item @(ViewData["Title"]?.ToString() == "Run ETL"       ? "active" : "")" asp-page="/Run">
                 <svg class="ob-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                 Run ETL
+            </a>
+            <a class="ob-nav-item @(ViewData["Title"]?.ToString() == "Schedule"      ? "active" : "")" asp-page="/Schedule">
+                <svg class="ob-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                Schedule
             </a>
         </nav>
 
